@@ -1,0 +1,88 @@
+Third-party notices
+===================
+
+This project includes code adapted from the projects below. Their notices are
+reproduced as their licenses require.
+
+1. amdydesign/switch2-waker  (MIT)
+   https://github.com/amdydesign/switch2-waker
+   Used in: components/wake_on_pad/wake_on_pad.cpp
+            (switch_payload(), wake advertisement format, capture parsing)
+
+   MIT License
+   
+   Copyright (c) 2026 amdydesign
+   
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+   
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+   
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+
+2. FreeTHX/wakepsx-on-bt  (MIT, as declared in the project README; the
+   repository has no LICENSE file)
+   https://github.com/FreeTHX/wakepsx-on-bt
+   Used in: components/wake_on_pad/wake_on_pad.cpp
+            (PlayStation wake sequence: controller restart, BD_ADDR spoof,
+            HCI Create Connection parameters, timing constants, status names)
+
+   Copyright (c) 2026 FreeTHX. Distributed under the MIT License terms
+   reproduced in section 3.
+
+
+3. FreeTHX/pywakepsx-on-bt  (MIT)
+   https://github.com/FreeTHX/pywakepsx-on-bt
+   Used in: tools/ps_addresses.py
+            (USB feature report IDs and address offsets)
+
+   MIT License
+   
+   Copyright (c) 2026 FreeTHX
+   
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+   
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+   
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+
+Built firmware
+--------------
+Firmware images built from this project link ESPHome's C++ runtime, which is
+licensed under GPLv3 (https://github.com/esphome/esphome/blob/dev/LICENSE),
+together with ESP-IDF (Apache-2.0). A distributed firmware binary is therefore
+covered by GPLv3; the corresponding source is this repository plus the ESPHome
+and ESP-IDF versions named in the firmware's "Firmware" field.
+
+Not bundled, credited only
+--------------------------
+- esp-web-tools (Apache-2.0), loaded by docs/index.html from a CDN.
+- alexvnesta/switch2controller: Switch 2 wake packet research.
+- dhleong/playactor (ISC) and ktnrg45/pyremoteplay (GPLv3): the Remote Play
+  "WAKEUP" message format and ports were checked against these projects. No
+  code was copied from them.

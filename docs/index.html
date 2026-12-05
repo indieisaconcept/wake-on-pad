@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wake-on-Pad installer</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    :root { color-scheme: light dark; --accent: #3b6fd8; --muted: #6b7280; --line: #d1d5db; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 680px; margin: 0 auto; padding: 48px 24px 64px; }
+    h1 { font-size: 28px; margin: 0 0 6px; }
+    h2 { font-size: 18px; margin: 36px 0 10px; }
+    p.lead { color: var(--muted); margin: 0 0 28px; }
+    .card { border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+    .install { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    esp-web-install-button button {
+      background: var(--accent); color: #fff; border: 0; border-radius: 10px;
+      padding: 12px 22px; font: 600 16px system-ui, sans-serif; cursor: pointer;
+    }
+    .note { color: var(--muted); font-size: 14px; }
+    ol { padding-left: 22px; margin: 0; }
+    li { margin: 6px 0; }
+    code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .warn { border-left: 3px solid #d97706; padding: 2px 0 2px 12px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Wake-on-Pad</h1>
+  <p class="lead">Wake your Nintendo Switch 2 and PlayStation from one ESP32.</p>
+
+  <div class="card">
+    <div class="install">
+      <esp-web-install-button manifest="manifest.json">
+        <button slot="activate">Install</button>
+        <span slot="unsupported" class="warn">Use Chrome or Edge on a desktop computer.</span>
+        <span slot="not-allowed" class="warn">Open this page over HTTPS or from localhost.</span>
+      </esp-web-install-button>
+      <span class="note">Original ESP32 (WROOM / WROVER / DevKitC) only.</span>
+    </div>
+  </div>
+
+  <h2>1. Install</h2>
+  <ol>
+    <li>Plug the ESP32 in with a USB <em>data</em> cable.</li>
+    <li>Press <strong>Install</strong> and pick the port (<code>cu.usbserial…</code> or <code>cu.usbmodem…</code>). If it won't connect, hold the board's BOOT button while you press Install.</li>
+    <li>When it asks, enter your Wi-Fi details, then press <strong>Visit device</strong>.</li>
+  </ol>
+  <p class="note">Erasing during install clears saved addresses and the Joy-Con capture. Leave it unticked when updating.</p>
+
+  <h2>2. Switch 2</h2>
+  <ol>
+    <li>Put the Switch to sleep and detach a Joy-Con 2.</li>
+    <li>On the device page press <strong>Set up Joy-Con</strong>, then press HOME on the Joy-Con near the ESP32.</li>
+    <li>When <strong>Joy-Con</strong> shows <code>Saved</code>, reattach it. <strong>Wake Switch</strong> should now wake the console.</li>
+  </ol>
+
+  <h2>3. PlayStation</h2>
+  <p>In <em>PlayStation setup</em>, pick the wake method and model, then fill in the fields marked for that method:</p>
+  <ol>
+    <li><strong>Bluetooth</strong>: enter the controller and console addresses. With the controller on USB, <code>uv run tools/ps_addresses.py</code> from the <a href="https://github.com/indieisaconcept/wake-on-pad">repository</a> prints both.</li>
+    <li><strong>Network</strong> (PS4 / PS5): enter the console's IP and your Remote Play credential from <code>npx playactor login</code>, and turn on the console's Rest Mode network options.</li>
+  </ol>
+
+  <h2>Waking from anything</h2>
+  <p>Send a POST request, for example from a Shortcut or a Stream Deck:</p>
+  <p><code>POST http://wake-on-pad.local/wake/switch</code><br>
+     <code>POST http://wake-on-pad.local/wake/playstation</code><br>
+     <code>GET&nbsp; http://wake-on-pad.local/status</code></p>
+
+  <p class="note" style="margin-top:40px"><a href="https://github.com/indieisaconcept/wake-on-pad">Source, docs and license on GitHub</a>. Built on switch2-waker and wakepsx-on-bt. Not affiliated with Nintendo or Sony.</p>
+</main>
+</body>
+</html>

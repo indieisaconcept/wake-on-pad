@@ -1,0 +1,120 @@
+# A PlayStation slot. Included from wake-on-pad.yaml with
+#   vars: { slot: "a", label: "PlayStation", prefix: "", group_weight: "30" }
+#   slot:   used in ids (lowercase, no spaces)
+#   label:  shown on the Wake button and section heading
+#   prefix: put in front of each setup field. Leave "" with one PlayStation; with two,
+#           give each a prefix (e.g. "PS4: ") so the field names stay unique.
+#
+# Wake methods:
+#   Bluetooth - pretend to be the paired controller and page the console.
+#               Uses: controller address, console address. Works with PS3 / PS4 / PS5.
+#   Network   - Remote Play wake-up over Wi-Fi (UDP 9302 PS5, 987 PS4).
+#               Uses: IP address, Remote Play credential. On the console turn on Rest Mode >
+#               "Stay Connected to the Internet" and "Enable Turning On PS5 from Network".
+#   Both      - Network, then Bluetooth.
+
+web_server:
+  sorting_groups:
+    - id: grp_ps${slot}
+      name: "${label} setup"
+      sorting_weight: ${group_weight}
+
+button:
+  - platform: template
+    id: wake_ps${slot}_btn
+    name: "Wake ${label}"
+    icon: mdi:sony-playstation
+    web_server:
+      sorting_group_id: grp_wake
+      sorting_weight: ${group_weight}
+    on_press:
+      - script.execute: wake_ps${slot}
+
+select:
+  - platform: template
+    id: ps${slot}_method
+    name: "${prefix}Wake method"
+    icon: mdi:swap-horizontal
+    optimistic: true
+    restore_value: true
+    options: ["Bluetooth", "Network", "Both"]
+    initial_option: "Bluetooth"
+    web_server:
+      sorting_group_id: grp_ps${slot}
+      sorting_weight: 1
+  - platform: template
+    id: ps${slot}_model
+    name: "${prefix}Model"
+    icon: mdi:sony-playstation
+    optimistic: true
+    restore_value: true
+    options: ["PS5", "PS4", "PS3"]
+    initial_option: "PS5"
+    web_server:
+      sorting_group_id: grp_ps${slot}
+      sorting_weight: 2
+
+text:
+  # Bluetooth
+  - platform: template
+    id: ps${slot}_controller_mac
+    name: "${prefix}Controller address (Bluetooth)"
+    icon: mdi:controller
+    optimistic: true
+    restore_value: true
+    mode: text
+    max_length: 17
+    web_server:
+      sorting_group_id: grp_ps${slot}
+      sorting_weight: 3
+  - platform: template
+    id: ps${slot}_console_mac
+    name: "${prefix}Console address (Bluetooth)"
+    icon: mdi:sony-playstation
+    optimistic: true
+    restore_value: true
+    mode: text
+    max_length: 17
+    web_server:
+      sorting_group_id: grp_ps${slot}
+      sorting_weight: 4
+  # Network
+  - platform: template
+    id: ps${slot}_ip
+    name: "${prefix}IP address (Network)"
+    icon: mdi:ip-network
+    optimistic: true
+    restore_value: true
+    mode: text
+    max_length: 15
+    web_server:
+      sorting_group_id: grp_ps${slot}
+      sorting_weight: 5
+  - platform: template
+    id: ps${slot}_credential
+    name: "${prefix}Credential (Network)"
+    icon: mdi:key
+    optimistic: true
+    restore_value: true
+    mode: password
+    max_length: 64
+    web_server:
+      sorting_group_id: grp_ps${slot}
+      sorting_weight: 6
+
+script:
+  - id: wake_ps${slot}
+    mode: single
+    then:
+      - lambda: |-
+          const std::string method = id(ps${slot}_method).current_option();
+          const std::string model = id(ps${slot}_model).current_option();
+          const bool net = method != "Bluetooth" && model != "PS3";
+          const bool bt = method != "Network" || model == "PS3";
+          if (net) {
+            id(waker).wake_psx_network(id(ps${slot}_ip).state, model == "PS4" ? 987 : 9302,
+                                       id(ps${slot}_credential).state);
+          }
+          if (bt) {
+            id(waker).wake_psx(id(ps${slot}_controller_mac).state, id(ps${slot}_console_mac).state);
+          }

@@ -1,0 +1,60 @@
+# Builds the firmware and publishes the browser installer to GitHub Pages.
+# Pull requests only build, so a broken change is caught before it is published.
+name: Installer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ESPHOME_VERSION: "2026.8.1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      # ESP-IDF toolchain download is the slow part; keep it between runs.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/esphome
+            ~/.platformio
+          key: esphome-${{ env.ESPHOME_VERSION }}-${{ runner.os }}
+
+      - run: pip install "esphome==${ESPHOME_VERSION}"
+
+      - name: Build firmware and installer site
+        run: tools/installer.sh --no-serve
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
