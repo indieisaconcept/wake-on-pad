@@ -1,0 +1,134 @@
+# Wake-on-Pad
+
+*Like Wake-on-LAN, but through the controller.*
+
+One ESP32 that wakes a **Nintendo Switch 2** and a **PlayStation** (PS3/PS4/PS5)
+from its own web page, a plain HTTP request, or the BOOT button. No Home Assistant needed.
+
+It merges two projects into a single ESPHome component that drives the ESP32 Bluetooth
+controller directly (VHCI, no Bluedroid/NimBLE), so it can switch between Switch and
+PlayStation wakes at runtime without rebooting:
+
+| Console | How | Pretends to be |
+|---|---|---|
+| Switch 2 | BLE advertisement carrying the captured Joy-Con 2 `0x81` wake packet | Your Joy-Con 2 |
+| PlayStation (Bluetooth) | Classic BT *Create Connection* to the console | Your paired DualShock/DualSense |
+| PlayStation (Network) | Remote Play DDP `WAKEUP` over UDP (9302 PS5 / 987 PS4) | A Remote Play client |
+
+The radio is only powered while a wake or capture runs.
+
+## Hardware
+
+Original **ESP32** only (WROOM-32 / WROVER, e.g. DevKitC). S2/S3/C3/C6 have no Classic BT.
+Place it within Bluetooth range of the consoles.
+
+- BOOT button: click = wake Switch, double click = wake PlayStation
+- LED (GPIO2): on while waking or capturing
+
+## Install
+
+Needs the ESPHome CLI (`pipx install esphome`).
+
+```bash
+esphome run wake-on-pad.yaml          # first time over USB, later updates over Wi-Fi
+```
+
+With no Wi-Fi saved, the device opens a **Wake-on-Pad Setup** hotspot. Join it from your
+phone and pick your network. The device then serves its own page at
+`http://wake-on-pad.local`. (Building a second unit? Change `name:` first.)
+
+### Changing Wi-Fi
+
+- **From the device page:** *Device > Change Wi-Fi* forgets the network and restarts. Within
+  about a minute the **Wake-on-Pad Setup** hotspot appears; join it and pick the new network.
+- **Over USB:** open the installer page, press **Install**, and choose **Change Wi-Fi**.
+- **Automatically:** if the saved network is unreachable for about a minute, the hotspot starts.
+
+## Set up
+
+### Switch 2
+1. Put the Switch to sleep and detach a Joy-Con 2.
+2. Press **Set up Joy-Con** (it also listens for 2 minutes after the first boot).
+3. Press HOME on the Joy-Con near the ESP32. **Joy-Con** changes to `Saved (…)` by itself.
+4. Reattach the Joy-Con, then try **Wake Switch**.
+
+If the Switch sometimes needs a second press, raise **Broadcast time** (default 2 s) in
+the same section.
+
+### PlayStation
+In *PlayStation setup*, pick the **wake method** and **model**, then fill in the fields
+marked for that method:
+
+- **Bluetooth**: the *controller address* (a controller paired to that console) and the
+  *console address*. Plug the controller into your computer by USB and run
+  `uv run tools/ps_addresses.py` to print both (DualShock 4 / DualSense / Edge).
+- **Network**: the console's *IP address* (reserve it in your router) and your Remote Play
+  *user credential*. On the console enable *Settings > System > Power Saving > Features
+  Available in Rest Mode > Stay Connected to the Internet* and *Enable Turning On PS5 from
+  Network*. To get the credential once, with the console **awake**:
+
+  ```bash
+  npx playactor login --ip 192.168.1.50     # Node 22+; sign in to PSN, paste the redirect URL,
+                                            # then enter the PIN from Settings > System >
+                                            # Remote Play > Link Device
+  grep user-credential ~/.config/playactor/credentials.json
+  ```
+
+  Paste that value (a long decimal number) into the slot's *Remote Play credential*. The
+  packet matches playactor and pyremoteplay (`WAKEUP`, UDP 9302 PS5 / 987 PS4).
+- **Both**: sends the network wake, then Bluetooth.
+
+Two PlayStations? Copy the `playstation:` block under `packages:` in `wake-on-pad.yaml`
+(instructions are next to it).
+
+## Triggering a wake
+
+- The device's web page.
+- The BOOT button.
+- Any HTTP client, with short URLs:
+
+  ```bash
+  curl -d '' http://wake-on-pad.local/wake/switch
+  curl -d '' http://wake-on-pad.local/wake/playstation
+  curl http://wake-on-pad.local/status
+  # {"switch":"Ready","playstation":"Ready","wake":["switch","playstation"]}
+  ```
+
+  Wake URLs need a POST with a Content-Length (`-d ''` in curl), so link previews can't wake
+  a console by accident. That works from
+  an iOS Shortcut ("Get contents of URL", method POST), a Stream Deck or a script. Rename
+  or add URLs under `routes:` in `wake-on-pad.yaml`.
+
+On some Macs `wake-on-pad.local` takes ~5 s to look up (the system waits for an IPv6
+answer). For instant shortcuts, reserve the device's IP in your router and use that instead.
+
+The web page has no password. Add `auth:` under `web_server:` if your network is shared.
+
+## Status values
+
+| Switch | PlayStation |
+|---|---|
+| `Ready`, `Waking...`, `Sent`, `Busy`, `Not Set Up`, `Bad Packet`, BT errors | `Ready`, `Connecting...`, `Success`, `Page Timeout`, `No Response`, `Network Sent`, `Busy`, `Invalid MAC`, `Invalid IP`, BT errors |
+
+`Page Timeout` usually means the console is fully off, already on, or out of range.
+
+## Credits
+
+- Switch 2 wake: [amdydesign/switch2-waker](https://github.com/amdydesign/switch2-waker) (MIT),
+  building on research in [alexvnesta/switch2controller](https://github.com/alexvnesta/switch2controller).
+- PlayStation Bluetooth wake: [FreeTHX/wakepsx-on-bt](https://github.com/FreeTHX/wakepsx-on-bt) and
+  [FreeTHX/pywakepsx-on-bt](https://github.com/FreeTHX/pywakepsx-on-bt) (MIT).
+- Remote Play wake format checked against [dhleong/playactor](https://github.com/dhleong/playactor)
+  and [ktnrg45/pyremoteplay](https://github.com/ktnrg45/pyremoteplay).
+- Built on [ESPHome](https://esphome.io) and [ESP Web Tools](https://esphome.github.io/esp-web-tools/).
+
+## License
+
+MIT, see [LICENSE](LICENSE). Adapted code and its notices are listed in
+[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES). Firmware binaries built from this project
+include ESPHome's GPLv3 runtime, so a distributed binary is covered by GPLv3.
+
+Nintendo Switch, Joy-Con, PlayStation, DualShock and DualSense are trademarks of their
+respective owners. This project is not affiliated with or endorsed by Nintendo or Sony.
+It works by imitating a controller you already own and have paired; use it with your own
+devices.

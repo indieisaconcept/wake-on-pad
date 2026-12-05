@@ -1,0 +1,339 @@
+# Wake-on-Pad - wake a Nintendo Switch 2 and a PlayStation from one ESP32.
+#
+# Board: generic ESP32 (WROOM/WROVER, original ESP32 only - S2/S3/C3/C6 lack Classic BT).
+#   BOOT button: click = wake Switch, double click = wake PlayStation
+#   LED (GPIO2): on while waking or listening for a Joy-Con
+#
+# Setup, on the device page (http://wake-on-pad.local):
+#   Switch 2:    press "Set up Joy-Con", then HOME on a detached Joy-Con 2. It saves itself.
+#   PlayStation: pick a wake method and fill in that slot's fields.
+#
+# Wake over HTTP (no Home Assistant needed):
+#   curl -d '' http://wake-on-pad.local/wake/switch
+#   curl -d '' http://wake-on-pad.local/wake/playstation
+#   curl http://wake-on-pad.local/status
+
+substitutions:
+  name: wake-on-pad
+  friendly_name: Wake-on-Pad
+  board_name: "Generic ESP32 DevKit (esp32dev)"
+  button_pin: GPIO0
+  led_pin: GPIO2
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: false
+  project:
+    name: indieisaconcept.wake-on-pad
+    version: "0.3.0"
+  on_boot:
+    priority: -100
+    then:
+      # Device info is static: publish it once.
+      - component.update: info_chip
+      - component.update: info_board
+      - component.update: info_firmware
+      # Not set up yet? Listen for a Joy-Con once on Wi-Fi (not while the
+      # setup hotspot is up, which would share the radio).
+      - wait_until:
+          condition:
+            wifi.connected:
+          timeout: 60s
+      - if:
+          condition:
+            and:
+              - wifi.connected:
+              - lambda: 'return id(joycon_mac).state.empty();'
+          then:
+            - lambda: 'id(waker).start_capture(120000);'
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: components
+
+packages:
+  # To add a second PlayStation, copy this block with slot "b", a new label, a prefix
+  # on both (e.g. "PS5: " / "PS4: "), group_weight "40", and add a route below.
+  playstation: !include
+    file: packages/playstation.yaml
+    vars:
+      slot: "a"
+      label: "PlayStation"
+      prefix: ""
+      group_weight: "30"
+
+wake_on_pad:
+  id: waker
+  switch_status: switch_wake_status
+  psx_status: psx_wake_status
+  last_packet: last_pkt
+  joycon_status: joycon_status
+  joycon_address: joycon_mac
+  wake_packet: wake_data
+  # Short URLs: POST http://wake-on-pad.local/wake/<name>, GET /status
+  routes:
+    switch: wake_switch_btn
+    playstation: wake_psa_btn
+
+logger:
+
+ota:
+  - platform: esphome
+
+wifi:
+  ap:
+    ssid: "Wake-on-Pad Setup"
+
+captive_portal:
+
+improv_serial:
+  # After Wi-Fi setup in the browser installer, offer a link to the device page.
+  next_url: "http://{{ip_address}}"
+
+# --- Device page ------------------------------------------------------------
+# Sections, top to bottom. Entities pick one with web_server: sorting_group_id.
+
+web_server:
+  version: 3
+  port: 80
+  log: true
+  sorting_groups:
+    - id: grp_wake
+      name: "Wake"
+      sorting_weight: 10
+    - id: grp_urls
+      name: "Shortcut URLs (triple-click to select)"
+      sorting_weight: 15
+    - id: grp_switch
+      name: "Nintendo Switch 2 setup"
+      sorting_weight: 20
+    # The PlayStation setup group comes from packages/playstation.yaml (30).
+    - id: grp_device
+      name: "Device"
+      sorting_weight: 90
+
+# --- Wake -------------------------------------------------------------------
+
+button:
+  - platform: template
+    id: wake_switch_btn
+    name: "Wake Switch"
+    icon: mdi:nintendo-switch
+    web_server: { sorting_group_id: grp_wake, sorting_weight: 1 }
+    on_press:
+      - script.execute: wake_switch
+
+  # --- Switch 2 setup ---
+  - platform: template
+    name: "Set up Joy-Con"
+    icon: mdi:bluetooth-connect
+    web_server: { sorting_group_id: grp_switch, sorting_weight: 2 }
+    on_press:
+      - lambda: 'id(waker).start_capture(60000);'
+  - platform: template
+    name: "Forget Joy-Con"
+    icon: mdi:delete
+    web_server: { sorting_group_id: grp_switch, sorting_weight: 4 }
+    on_press:
+      - lambda: 'id(waker).forget_joycon();'
+
+  # --- Device ---
+  - platform: restart
+    id: restart_btn
+    name: "Restart"
+    web_server: { sorting_group_id: grp_device, sorting_weight: 1 }
+  # Forget the saved network and restart. The device then can't connect and opens the
+  # "Wake-on-Pad Setup" hotspot within about a minute: join it and pick a network.
+  - platform: template
+    name: "Change Wi-Fi"
+    icon: mdi:wifi-cog
+    web_server: { sorting_group_id: grp_device, sorting_weight: 2 }
+    on_press:
+      - logger.log:
+          level: WARN
+          format: "Forgetting Wi-Fi - join the 'Wake-on-Pad Setup' hotspot in about a minute"
+      - lambda: 'wifi::global_wifi_component->save_wifi_sta("", "");'
+      - delay: 1s
+      - button.press: restart_btn
+
+text_sensor:
+  - platform: template
+    id: switch_wake_status
+    name: "Switch status"
+    icon: mdi:nintendo-switch
+    web_server: { sorting_group_id: grp_wake, sorting_weight: 50 }
+  - platform: template
+    id: psx_wake_status
+    name: "PlayStation status"
+    icon: mdi:sony-playstation
+    web_server: { sorting_group_id: grp_wake, sorting_weight: 51 }
+
+  # --- Device ---
+  - platform: template
+    id: info_chip
+    name: "Chip"
+    icon: mdi:chip
+    update_interval: never
+    lambda: 'return esphome::wake_on_pad::WakeOnPad::chip_description();'
+    web_server: { sorting_group_id: grp_device, sorting_weight: 10 }
+  - platform: template
+    id: info_board
+    name: "Board"
+    icon: mdi:developer-board
+    update_interval: never
+    lambda: 'return {"${board_name}"};'
+    web_server: { sorting_group_id: grp_device, sorting_weight: 11 }
+  - platform: template
+    id: info_firmware
+    name: "Firmware"
+    icon: mdi:package-variant
+    update_interval: never
+    lambda: 'return {"Wake-on-Pad " ESPHOME_PROJECT_VERSION " (ESPHome " ESPHOME_VERSION ")"};'
+    web_server: { sorting_group_id: grp_device, sorting_weight: 12 }
+  - platform: wifi_info
+    ip_address:
+      id: ip_addr
+      name: "IP address"
+      on_value:
+        # Keep the copyable shortcut URLs in step with the current IP.
+        - lambda: |-
+            const std::string base = "http://" + x + "/";
+            id(url_switch).publish_state(base + "wake/switch");
+            id(url_playstation).publish_state(base + "wake/playstation");
+            id(url_status).publish_state(base + "status");
+      web_server: { sorting_group_id: grp_device, sorting_weight: 13 }
+    ssid:
+      name: "Wi-Fi network"
+      web_server: { sorting_group_id: grp_device, sorting_weight: 14 }
+    mac_address:
+      name: "MAC address"
+      web_server: { sorting_group_id: grp_device, sorting_weight: 16 }
+  - platform: uptime
+    name: "Uptime"
+    format:
+      separator: " "
+      days: d
+    web_server: { sorting_group_id: grp_device, sorting_weight: 17 }
+
+  # --- Shortcut URLs (filled in from the IP address) ---
+  - platform: template
+    id: url_switch
+    name: "Wake Switch (POST)"
+    icon: mdi:link-variant
+    web_server: { sorting_group_id: grp_urls, sorting_weight: 1 }
+  - platform: template
+    id: url_playstation
+    name: "Wake PlayStation (POST)"
+    icon: mdi:link-variant
+    web_server: { sorting_group_id: grp_urls, sorting_weight: 2 }
+  - platform: template
+    id: url_status
+    name: "Status (GET)"
+    icon: mdi:link-variant
+    web_server: { sorting_group_id: grp_urls, sorting_weight: 3 }
+
+  - platform: template
+    id: joycon_status
+    name: "Joy-Con"
+    icon: mdi:controller
+    web_server: { sorting_group_id: grp_switch, sorting_weight: 1 }
+  - platform: template
+    id: last_pkt
+    name: "Last Joy-Con signal"
+    icon: mdi:bluetooth-audio
+    web_server: { sorting_group_id: grp_switch, sorting_weight: 3 }
+
+number:
+  # How long each Wake Switch press broadcasts the Joy-Con signal. Raise it if the
+  # Switch sometimes needs a second press.
+  - platform: template
+    id: switch_broadcast_time
+    name: "Broadcast time"
+    icon: mdi:timer-outline
+    unit_of_measurement: s
+    min_value: 1
+    max_value: 10
+    step: 0.5
+    initial_value: 2
+    optimistic: true
+    restore_value: true
+    mode: box
+    web_server: { sorting_group_id: grp_switch, sorting_weight: 5 }
+
+# Saved Joy-Con, filled in by "Set up Joy-Con". Hidden from the page.
+# Same names as switch2-waker so saved values carry over.
+text:
+  - platform: template
+    id: joycon_mac
+    name: "Joy-Con address"
+    internal: true
+    optimistic: true
+    restore_value: true
+    mode: text
+    max_length: 17
+  - platform: template
+    id: wake_data
+    name: "Wake packet"
+    internal: true
+    optimistic: true
+    restore_value: true
+    mode: text
+    max_length: 100
+
+script:
+  - id: wake_switch
+    mode: single
+    then:
+      - lambda: 'id(waker).wake_switch((uint32_t) (id(switch_broadcast_time).state * 1000));'
+
+sensor:
+  - platform: wifi_signal
+    name: "Wi-Fi signal"
+    update_interval: 60s
+    web_server: { sorting_group_id: grp_device, sorting_weight: 15 }
+
+# --- Board ------------------------------------------------------------------
+
+binary_sensor:
+  - platform: template
+    id: radio_busy
+    internal: true
+    lambda: 'return id(waker).is_busy() || id(waker).is_capturing();'
+    on_press:
+      - output.turn_on: led_out
+    on_release:
+      - output.turn_off: led_out
+  - platform: gpio
+    id: boot_button
+    internal: true
+    pin:
+      number: ${button_pin}
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    on_multi_click:
+      - timing:
+          - ON for at most 1s
+          - OFF for at most 0.4s
+          - ON for at most 1s
+          - OFF for at least 0.2s
+        then:
+          - script.execute: wake_psa
+      - timing:
+          - ON for at most 1s
+          - OFF for at least 0.5s
+        then:
+          - script.execute: wake_switch
+
+output:
+  - platform: gpio
+    id: led_out
+    pin: ${led_pin}
