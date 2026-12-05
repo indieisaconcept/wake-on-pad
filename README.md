@@ -27,7 +27,11 @@ Place it within Bluetooth range of the consoles.
 
 ## Install
 
-Needs the ESPHome CLI (`pipx install esphome`).
+**From your browser (easiest):** open **https://indieisaconcept.github.io/wake-on-pad/** in
+Chrome or Edge on a computer, plug in the ESP32, and press **Install**. It asks for your Wi-Fi
+at the end. That page is built from `main` by `.github/workflows/installer.yml`.
+
+**From source:** Needs the ESPHome CLI (`pipx install esphome`).
 
 ```bash
 esphome run wake-on-pad.yaml          # first time over USB, later updates over Wi-Fi
