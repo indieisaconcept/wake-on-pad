@@ -2,8 +2,14 @@
 
 *Like Wake-on-LAN, but through the controller.*
 
-One ESP32 that wakes a **Nintendo Switch 2** and a **PlayStation** (PS3/PS4/PS5)
-from its own web page, a plain HTTP request, or the BOOT button. No Home Assistant needed.
+A home automation bridge for a **Nintendo Switch 2** and a **PlayStation** (PS3/PS4/PS5).
+One ESP32 wakes either console by speaking as its controller, and reports whether the
+PlayStation is on. Drive it from Homey, Home Assistant, an iOS Shortcut or any HTTP client,
+or from its own web page and BOOT button. No hub is required.
+
+**Why one device?** I have a Switch 2 and a PS5 under the same TV. There were good projects
+for waking each, but each needed its own ESP32 and its own setup. Wake-on-Pad puts both in
+one box, with one set of URLs for the house to call.
 
 It merges two projects into a single ESPHome component that drives the ESP32 Bluetooth
 controller directly (VHCI, no Bluedroid/NimBLE), so it can switch between Switch and
