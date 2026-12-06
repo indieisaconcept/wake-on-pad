@@ -37,6 +37,8 @@ CONF_ROUTES = "routes"
 CONF_JOYCON_ADDRESS = "joycon_address"
 CONF_WAKE_PACKET = "wake_packet"
 CONF_JOYCON_STATUS = "joycon_status"
+CONF_BUTTON = "button"
+CONF_CONSOLE = "console"
 
 
 def _slug(value):
@@ -59,8 +61,18 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_JOYCON_ADDRESS): cv.use_id(text.Text),
             cv.Optional(CONF_WAKE_PACKET): cv.use_id(text.Text),
             cv.GenerateID(CONF_WEB_SERVER_BASE_ID): cv.use_id(web_server_base.WebServerBase),
-            # POST /wake/<slug> presses the button: {switch: wake_switch_btn, ...}
-            cv.Optional(CONF_ROUTES, default={}): cv.Schema({_slug: cv.use_id(button.Button)}),
+            # POST /wake/<slug> presses the button:
+            #   {switch: {button: wake_switch_btn, console: switch}, ...}
+            cv.Optional(CONF_ROUTES, default={}): cv.Schema(
+                {
+                    _slug: cv.Schema(
+                        {
+                            cv.Required(CONF_BUTTON): cv.use_id(button.Button),
+                            cv.Required(CONF_CONSOLE): cv.one_of("switch", "playstation", lower=True),
+                        }
+                    )
+                }
+            ),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     # Classic BT (needed for PlayStation) only exists on the original ESP32.
@@ -86,8 +98,9 @@ async def to_code(config):
             cg.add(setter(await cg.get_variable(config[key])))
 
     cg.add(var.set_web_server_base(await cg.get_variable(config[CONF_WEB_SERVER_BASE_ID])))
-    for slug, button_id in config[CONF_ROUTES].items():
-        cg.add(var.add_route(slug, await cg.get_variable(button_id)))
+    for slug, route in config[CONF_ROUTES].items():
+        btn = await cg.get_variable(route[CONF_BUTTON])
+        cg.add(var.add_route(slug, btn, route[CONF_CONSOLE] == "playstation"))
 
     request_bluetooth()
     request_software_coexistence()

@@ -101,44 +101,69 @@ Two PlayStations? Copy the `playstation:` block under `packages:` in `wake-on-pa
   curl -d '' http://wake-on-pad.local/wake/switch
   curl -d '' http://wake-on-pad.local/wake/playstation
   curl http://wake-on-pad.local/status
-  # {"switch":"Ready","playstation":"Ready","wake":["switch","playstation"],
-  #  "power":{"playstation":"Rest Mode"}}
   ```
 
   Wake URLs need a POST with a Content-Length (`-d ''` in curl), so link previews can't wake
   a console by accident. That works from
   an iOS Shortcut ("Get contents of URL", method POST), a Stream Deck or a script. Rename
-  or add URLs under `routes:` in `wake-on-pad.yaml`.
+  or add URLs under `routes:` in `wake-on-pad.yaml`; each names its `button` and its
+  `console` (`switch` or `playstation`).
 
 On some Macs `wake-on-pad.local` takes ~5 s to look up (the system waits for an IPv6
 answer). For instant shortcuts, reserve the device's IP in your router and use that instead.
 
 The web page has no password. Add `auth:` under `web_server:` if your network is shared.
 
-## Status values
+## Status
 
-| Switch | PlayStation |
-|---|---|
-| `Ready`, `Waking...`, `Sent`, `Busy`, `Not Set Up`, `Bad Packet`, BT errors | `Ready`, `Connecting...`, `Success`, `Already On`, `Page Timeout`, `No Response`, `Network Sent`, `Busy`, `Invalid MAC`, `Invalid IP`, BT errors |
+`GET /status` returns one entry per console (each wake URL), keyed by the URL's name:
 
-`Page Timeout` usually means the console is fully off, already on, or out of range.
+```json
+{
+  "switch":      { "wake": "READY", "power": "UNKNOWN",   "url": "/wake/switch" },
+  "playstation": { "wake": "READY", "power": "REST_MODE", "url": "/wake/playstation" }
+}
+```
 
-### PlayStation power
+- `wake`: what the **last wake attempt** did. It returns to `READY` 5 s after it finishes.
+- `power`: whether the **console is on**.
+- `url`: where to POST to wake it.
 
-With the console's IP address set (PS4 / PS5), the device asks the console every 5 s
+Values are fixed uppercase codes, so automations can compare them exactly. The device's web
+page shows the same values as friendly text (`REST_MODE` is "Rest Mode").
+
+### `wake`
+
+| Code | Console | Meaning |
+|---|---|---|
+| `READY` | both | Nothing in progress |
+| `WAKING` | Switch | Broadcasting the Joy-Con wake signal |
+| `SENT` | Switch | Wake signal sent (the Switch doesn't confirm) |
+| `CONNECTING` | PlayStation | Bluetooth wake in progress |
+| `SUCCESS` | PlayStation | The console answered the Bluetooth wake |
+| `NETWORK_SENT` | PlayStation | Network wake sent (the console doesn't confirm) |
+| `ALREADY_ON` | PlayStation | Skipped: `power` was `ON` |
+| `PAGE_TIMEOUT` | PlayStation | No Bluetooth answer: fully off, already on, or out of range |
+| `NO_RESPONSE` | PlayStation | The Bluetooth radio didn't respond |
+| `BUSY` | both | Another wake or the Joy-Con setup is using the radio |
+| `NOT_SET_UP` | both | Setup incomplete (no Joy-Con saved, or missing addresses / IP / credential) |
+| `BAD_PACKET` | Switch | The saved Joy-Con packet is invalid; set up the Joy-Con again |
+| `INVALID_MAC`, `INVALID_IP`, `BAD_CREDENTIAL` | PlayStation | A setup field is malformed |
+| `BT_ERROR`, `SPOOF_ERROR`, `INIT_ERROR`, `ENABLE_ERROR`, `VHCI_ERROR`, `TX_UNAVAILABLE`, `NETWORK_ERROR` | both | Radio or network fault; the device log has details |
+
+### `power`
+
+With the PlayStation's IP address set (PS4 / PS5), the device asks the console every 5 s
 whether it is awake. That's the same Remote Play discovery query the PlayStation app uses,
-and it doesn't wake anything. The answer is shown as **PlayStation power** and under
-`power` in `/status`, so a home automation hub can poll it:
+and it doesn't wake anything.
 
-| Value | Meaning |
+| Code | Meaning |
 |---|---|
-| `On` | Awake. Wake is skipped and the status shows `Already On`. |
-| `Rest Mode` | In Rest Mode with *Stay Connected to the Internet* turned on. |
-| `Off` | No answer twice in a row: fully off, Rest Mode without network, or unreachable. |
-| `Not Set Up` | No IP address set. |
-| `Unknown` | PS3, which has no network query. |
-
-The Switch 2 can't be asked whether it's awake, so it has no power value.
+| `ON` | Awake. A wake is skipped (`wake` shows `ALREADY_ON`). |
+| `REST_MODE` | In Rest Mode with *Stay Connected to the Internet* turned on |
+| `OFF` | No answer twice in a row: fully off, Rest Mode without network, or unreachable |
+| `NOT_SET_UP` | No IP address set |
+| `UNKNOWN` | Can't be checked: always for the Switch 2, and for a PS3 |
 
 ## Credits
 

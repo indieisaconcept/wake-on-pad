@@ -72,8 +72,11 @@ class WakeOnPad : public AsyncWebHandler, public Component {
   void set_joycon_address(text::Text *t) { this->joycon_address_ = t; }
   void set_wake_packet(text::Text *t) { this->wake_packet_ = t; }
   void set_joycon_status(text_sensor::TextSensor *s) { this->joycon_status_ = s; }
-  /// POST /wake/<slug> presses this button.
-  void add_route(const char *slug, button::Button *b) { this->routes_.push_back({slug, b}); }
+  /// POST /wake/<slug> presses this button. playstation: which console's status the
+  /// route reports in /status (its power comes from check_psx_power with key == slug).
+  void add_route(const char *slug, button::Button *b, bool playstation) {
+    this->routes_.push_back({slug, b, playstation});
+  }
 
   // --- HTTP (runs in the web server task) ---
   bool canHandle(AsyncWebServerRequest *request) const override;
@@ -109,6 +112,8 @@ class WakeOnPad : public AsyncWebHandler, public Component {
 
   /// e.g. "ESP32-D0WD-V3 rev 3.1 · 2 cores · 240 MHz · 4 MB flash"
   static std::string chip_description();
+  /// Status label -> /status code: "Rest Mode" -> "REST_MODE", "Waking..." -> "WAKING".
+  static std::string status_code(const std::string &label);
   static bool parse_mac(const std::string &s, uint8_t out[6]);
   static std::vector<uint8_t> switch_payload(const std::string &hex);
 
@@ -166,6 +171,7 @@ class WakeOnPad : public AsyncWebHandler, public Component {
   struct Route {
     const char *slug;
     button::Button *button;
+    bool playstation;
   };
   std::vector<Route> routes_;
   // Copies of the status texts for the web server task.

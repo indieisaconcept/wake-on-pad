@@ -73,6 +73,20 @@ static std::string fmt_mac(const uint8_t m[6]) {
 // Parsing helpers
 // ---------------------------------------------------------------------------
 
+std::string WakeOnPad::status_code(const std::string &label) {
+  std::string out;
+  for (char ch : label) {
+    if (std::isalnum((unsigned char) ch)) {
+      out += (char) std::toupper((unsigned char) ch);
+    } else if (!out.empty() && out.back() != '_') {
+      out += '_';
+    }
+  }
+  while (!out.empty() && out.back() == '_')
+    out.pop_back();
+  return out;
+}
+
 bool WakeOnPad::parse_mac(const std::string &s, uint8_t out[6]) {
   unsigned v[6];
   char tail;
@@ -310,8 +324,10 @@ void WakeOnPad::forget_joycon() {
 // HTTP: short URLs without spaces
 //   POST /wake/<slug>  -> press the mapped Wake button, 200 + status JSON
 //   (ESPHome's IDF server only maps 200/204/400/401/404/409/422; others become 500.)
-//   GET  /status       -> {"switch": "...", "playstation": "...", "wake": [slugs],
-//                          "power": {"<key>": "On" | "Rest Mode" | "Off" | ...}}
+//   GET  /status       -> one object per route, keyed by its slug:
+//     {"switch":      {"wake": "READY", "power": "UNKNOWN",   "url": "/wake/switch"},
+//      "playstation": {"wake": "READY", "power": "REST_MODE", "url": "/wake/playstation"}}
+//   Codes are the status labels in upper snake case (see README "Status values").
 // ---------------------------------------------------------------------------
 
 static constexpr const char *WAKE_PREFIX = "/wake/";
@@ -326,17 +342,23 @@ void WakeOnPad::handleRequest(AsyncWebServerRequest *request) {
   char buf[AsyncWebServerRequest::URL_BUF_SIZE];
   std::string url(request->url_to(buf));
 
-  std::string json;
+  std::string json = "{";
   {
     std::lock_guard<std::mutex> lock(this->status_mutex_);
-    json = "{\"switch\":\"" + this->switch_text_ + "\",\"playstation\":\"" + this->psx_text_ + "\",\"wake\":[";
-    for (size_t i = 0; i < this->routes_.size(); i++)
-      json += std::string(i ? "," : "") + "\"" + this->routes_[i].slug + "\"";
-    json += "],\"power\":{";
-    for (size_t i = 0; i < this->probes_.size(); i++)
-      json += std::string(i ? "," : "") + "\"" + this->probes_[i].key + "\":\"" + this->probes_[i].state + "\"";
-    json += "}}";
+    for (size_t i = 0; i < this->routes_.size(); i++) {
+      const Route &r = this->routes_[i];
+      std::string power = "UNKNOWN";  // the Switch 2 can't be asked
+      if (r.playstation) {
+        for (auto &p : this->probes_)
+          if (strcmp(p.key, r.slug) == 0 && !p.state.empty())
+            power = status_code(p.state);
+      }
+      json += std::string(i ? "," : "") + "\"" + r.slug + "\":{\"wake\":\"" +
+              status_code(r.playstation ? this->psx_text_ : this->switch_text_) + "\",\"power\":\"" + power +
+              "\",\"url\":\"" + WAKE_PREFIX + r.slug + "\"}";
+    }
   }
+  json += "}";
 
   if (url == "/status") {
     if (request->method() != HTTP_GET) {

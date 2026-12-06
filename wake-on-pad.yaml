@@ -26,7 +26,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: indieisaconcept.wake-on-pad
-    version: "0.4.0"
+    version: "0.4.1"
   on_boot:
     priority: -100
     then:
@@ -80,8 +80,8 @@ wake_on_pad:
   wake_packet: wake_data
   # Short URLs: POST http://wake-on-pad.local/wake/<name>, GET /status
   routes:
-    switch: wake_switch_btn
-    playstation: wake_psa_btn
+    switch: { button: wake_switch_btn, console: switch }
+    playstation: { button: wake_psa_btn, console: playstation }
 
 logger:
 
