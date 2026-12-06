@@ -95,7 +95,8 @@ Two PlayStations? Copy the `playstation:` block under `packages:` in `wake-on-pa
   curl -d '' http://wake-on-pad.local/wake/switch
   curl -d '' http://wake-on-pad.local/wake/playstation
   curl http://wake-on-pad.local/status
-  # {"switch":"Ready","playstation":"Ready","wake":["switch","playstation"]}
+  # {"switch":"Ready","playstation":"Ready","wake":["switch","playstation"],
+  #  "power":{"playstation":"Rest Mode"}}
   ```
 
   Wake URLs need a POST with a Content-Length (`-d ''` in curl), so link previews can't wake
@@ -112,9 +113,26 @@ The web page has no password. Add `auth:` under `web_server:` if your network is
 
 | Switch | PlayStation |
 |---|---|
-| `Ready`, `Waking...`, `Sent`, `Busy`, `Not Set Up`, `Bad Packet`, BT errors | `Ready`, `Connecting...`, `Success`, `Page Timeout`, `No Response`, `Network Sent`, `Busy`, `Invalid MAC`, `Invalid IP`, BT errors |
+| `Ready`, `Waking...`, `Sent`, `Busy`, `Not Set Up`, `Bad Packet`, BT errors | `Ready`, `Connecting...`, `Success`, `Already On`, `Page Timeout`, `No Response`, `Network Sent`, `Busy`, `Invalid MAC`, `Invalid IP`, BT errors |
 
 `Page Timeout` usually means the console is fully off, already on, or out of range.
+
+### PlayStation power
+
+With the console's IP address set (PS4 / PS5), the device asks the console every 5 s
+whether it is awake. That's the same Remote Play discovery query the PlayStation app uses,
+and it doesn't wake anything. The answer is shown as **PlayStation power** and under
+`power` in `/status`, so a home automation hub can poll it:
+
+| Value | Meaning |
+|---|---|
+| `On` | Awake. Wake is skipped and the status shows `Already On`. |
+| `Rest Mode` | In Rest Mode with *Stay Connected to the Internet* turned on. |
+| `Off` | No answer twice in a row: fully off, Rest Mode without network, or unreachable. |
+| `Not Set Up` | No IP address set. |
+| `Unknown` | PS3, which has no network query. |
+
+The Switch 2 can't be asked whether it's awake, so it has no power value.
 
 ## Credits
 

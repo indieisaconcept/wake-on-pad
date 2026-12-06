@@ -90,6 +90,13 @@ class WakeOnPad : public AsyncWebHandler, public Component {
   bool wake_psx(const std::string &controller_mac, const std::string &console_mac);
   /// Send a Remote Play DDP "WAKEUP" over UDP. port: 9302 (PS5) or 987 (PS4).
   bool wake_psx_network(const std::string &ip, uint16_t port, const std::string &credential);
+  /// Ask the console whether it is on (Remote Play discovery "SRCH" over UDP).
+  /// Call periodically; the answer arrives in loop() and is published to sensor
+  /// as "On", "Rest Mode" or "Off" (no reply twice in a row). key names it in /status.
+  /// Wake skipped because the console already reports On.
+  void psx_already_on() { this->publish_psx_("Already On"); }
+  void check_psx_power(const char *key, text_sensor::TextSensor *sensor, const std::string &ip,
+                       const std::string &model);
 
   bool start_capture(uint32_t duration_ms);
   void stop_capture();
@@ -133,6 +140,20 @@ class WakeOnPad : public AsyncWebHandler, public Component {
   void publish_joycon_status_();
   bool joycon_saved_() const;
   void publish_switch_(const std::string &s);
+
+  struct PowerProbe {
+    const char *key;
+    text_sensor::TextSensor *sensor;
+    uint32_t addr{0};  // console IPv4, network order
+    uint32_t sent_at{0};
+    bool awaiting{false};
+    uint8_t misses{0};
+    std::string state;  // guarded by status_mutex_ (read by the web server task)
+  };
+  void poll_power_();
+  void set_power_(PowerProbe &p, const char *state);
+  std::vector<PowerProbe> probes_;  // grows only under status_mutex_
+  int power_sock_{-1};
 
   text_sensor::TextSensor *switch_status_{nullptr};
   text_sensor::TextSensor *psx_status_{nullptr};

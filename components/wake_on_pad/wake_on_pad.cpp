@@ -7,6 +7,7 @@
 
 #include "esphome/core/log.h"
 #include "esphome/core/application.h"
+#include "esphome/core/hal.h"
 
 #include <algorithm>
 #include <cctype>
@@ -34,6 +35,8 @@ static constexpr uint32_t VHCI_TX_POLL_MS = 10;
 static constexpr int VHCI_TX_POLL_MAX = 50;
 static constexpr uint32_t PSX_PAGE_TIMEOUT_MS = 6000;  // BT page timeout is 5.12 s
 static constexpr uint32_t STATUS_RESET_MS = 5000;
+static constexpr uint32_t POWER_REPLY_TIMEOUT_MS = 2000;
+static constexpr uint8_t POWER_MISSES_FOR_OFF = 2;  // one lost UDP reply shouldn't flip to Off
 static constexpr uint16_t HCI_BR_PACKET_TYPE = 0xCC18;  // DM1|DH1|DM3|DH3|DM5|DH5
 
 // HCI opcodes
@@ -183,6 +186,7 @@ void WakeOnPad::dump_config() {
 }
 
 void WakeOnPad::loop() {
+  this->poll_power_();
   std::vector<Result> pending;
   {
     std::lock_guard<std::mutex> lock(this->results_mutex_);
@@ -306,7 +310,8 @@ void WakeOnPad::forget_joycon() {
 // HTTP: short URLs without spaces
 //   POST /wake/<slug>  -> press the mapped Wake button, 200 + status JSON
 //   (ESPHome's IDF server only maps 200/204/400/401/404/409/422; others become 500.)
-//   GET  /status       -> {"switch": "...", "playstation": "...", "wake": [slugs]}
+//   GET  /status       -> {"switch": "...", "playstation": "...", "wake": [slugs],
+//                          "power": {"<key>": "On" | "Rest Mode" | "Off" | ...}}
 // ---------------------------------------------------------------------------
 
 static constexpr const char *WAKE_PREFIX = "/wake/";
@@ -325,10 +330,13 @@ void WakeOnPad::handleRequest(AsyncWebServerRequest *request) {
   {
     std::lock_guard<std::mutex> lock(this->status_mutex_);
     json = "{\"switch\":\"" + this->switch_text_ + "\",\"playstation\":\"" + this->psx_text_ + "\",\"wake\":[";
+    for (size_t i = 0; i < this->routes_.size(); i++)
+      json += std::string(i ? "," : "") + "\"" + this->routes_[i].slug + "\"";
+    json += "],\"power\":{";
+    for (size_t i = 0; i < this->probes_.size(); i++)
+      json += std::string(i ? "," : "") + "\"" + this->probes_[i].key + "\":\"" + this->probes_[i].state + "\"";
+    json += "}}";
   }
-  for (size_t i = 0; i < this->routes_.size(); i++)
-    json += std::string(i ? "," : "") + "\"" + this->routes_[i].slug + "\"";
-  json += "]}";
 
   if (url == "/status") {
     if (request->method() != HTTP_GET) {
@@ -475,6 +483,112 @@ bool WakeOnPad::wake_psx_network(const std::string &ip, uint16_t port, const std
   ESP_LOGI(TAG, "Sent Remote Play wake-up to %s:%u (%d/3)", ip.c_str(), port, sent);
   this->publish_psx_(sent > 0 ? "Network Sent" : "Network Error");
   return sent > 0;
+}
+
+// Remote Play Device Discovery Protocol status query, as used by playactor and
+// pyremoteplay: "HTTP/1.1 200 Ok" when the console is on, "620 Server Standby"
+// in Rest Mode (only if Rest Mode keeps it connected to the internet).
+void WakeOnPad::check_psx_power(const char *key, text_sensor::TextSensor *sensor, const std::string &ip,
+                                const std::string &model) {
+  PowerProbe *p = nullptr;
+  for (auto &x : this->probes_)
+    if (x.sensor == sensor)
+      p = &x;
+  if (p == nullptr) {
+    std::lock_guard<std::mutex> lock(this->status_mutex_);
+    this->probes_.push_back(PowerProbe{key, sensor});
+    p = &this->probes_.back();
+  }
+  if (model == "PS3") {  // no network discovery on PS3
+    p->awaiting = false;
+    this->set_power_(*p, "Unknown");
+    return;
+  }
+  struct in_addr a {};
+  if (ip.empty() || inet_aton(ip.c_str(), &a) == 0) {
+    p->awaiting = false;
+    this->set_power_(*p, "Not Set Up");
+    return;
+  }
+  if (p->addr != a.s_addr) {
+    p->addr = a.s_addr;
+    p->misses = 0;
+  }
+  if (this->power_sock_ < 0) {
+    this->power_sock_ = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (this->power_sock_ < 0) {
+      ESP_LOGE(TAG, "socket() failed: %d", errno);
+      return;
+    }
+  }
+  const bool ps4 = model == "PS4";
+  char msg[96];
+  int n = snprintf(msg, sizeof(msg), "SRCH * HTTP/1.1\ndevice-discovery-protocol-version:%s\n",
+                   ps4 ? "00020020" : "00030010");
+  struct sockaddr_in to {};
+  to.sin_family = AF_INET;
+  to.sin_port = htons(ps4 ? 987 : 9302);
+  to.sin_addr = a;
+  // A failed send is counted like a missing reply.
+  ::sendto(this->power_sock_, msg, n, 0, (struct sockaddr *) &to, sizeof(to));
+  if (!p->awaiting) {
+    p->awaiting = true;
+    p->sent_at = millis();
+  }
+}
+
+void WakeOnPad::poll_power_() {
+  if (this->probes_.empty())
+    return;
+  if (this->power_sock_ >= 0) {
+    char buf[512];
+    while (true) {
+      struct sockaddr_in from {};
+      socklen_t fl = sizeof(from);
+      int n = ::recvfrom(this->power_sock_, buf, sizeof(buf) - 1, MSG_DONTWAIT, (struct sockaddr *) &from, &fl);
+      if (n <= 0)
+        break;
+      buf[n] = '\0';
+      int code = 0;
+      if (sscanf(buf, "HTTP/1.1 %d", &code) != 1)
+        continue;
+      for (auto &p : this->probes_) {
+        if (p.addr != from.sin_addr.s_addr)
+          continue;
+        p.awaiting = false;
+        p.misses = 0;
+        if (code == 200) {
+          this->set_power_(p, "On");
+        } else if (code == 620) {
+          this->set_power_(p, "Rest Mode");
+        } else {
+          ESP_LOGW(TAG, "Unexpected discovery reply %d from %s", code, inet_ntoa(from.sin_addr));
+        }
+      }
+    }
+  }
+  const uint32_t now = millis();
+  for (auto &p : this->probes_) {
+    if (!p.awaiting || now - p.sent_at < POWER_REPLY_TIMEOUT_MS)
+      continue;
+    p.awaiting = false;
+    if (p.misses < POWER_MISSES_FOR_OFF)
+      p.misses++;
+    if (p.misses >= POWER_MISSES_FOR_OFF)
+      this->set_power_(p, "Off");
+  }
+}
+
+void WakeOnPad::set_power_(PowerProbe &p, const char *state) {
+  {
+    std::lock_guard<std::mutex> lock(this->status_mutex_);
+    if (p.state == state)
+      return;
+    p.state = state;
+  }
+  ESP_LOGI(TAG, "%s power: %s", p.key, state);
+  if (p.sensor != nullptr)
+    p.sensor->publish_state(state);
 }
 
 bool WakeOnPad::start_capture(uint32_t duration_ms) {

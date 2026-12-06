@@ -26,7 +26,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: indieisaconcept.wake-on-pad
-    version: "0.3.0"
+    version: "0.4.0"
   on_boot:
     priority: -100
     then:
@@ -59,12 +59,13 @@ external_components:
       path: components
 
 packages:
-  # To add a second PlayStation, copy this block with slot "b", a new label, a prefix
+  # To add a second PlayStation, copy this block with slot "b", a new slug and label, a prefix
   # on both (e.g. "PS5: " / "PS4: "), group_weight "40", and add a route below.
   playstation: !include
     file: packages/playstation.yaml
     vars:
       slot: "a"
+      slug: "playstation"
       label: "PlayStation"
       prefix: ""
       group_weight: "30"

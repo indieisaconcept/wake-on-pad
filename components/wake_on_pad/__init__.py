@@ -66,7 +66,7 @@ CONFIG_SCHEMA = cv.All(
     # Classic BT (needed for PlayStation) only exists on the original ESP32.
     only_on_variant(supported=[VARIANT_ESP32]),
     cv.only_with_framework("esp-idf"),
-    socket.consume_sockets(1, "wake_on_pad", socket.SocketType.UDP),
+    socket.consume_sockets(2, "wake_on_pad", socket.SocketType.UDP),
 )
 
 

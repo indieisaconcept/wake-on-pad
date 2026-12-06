@@ -1,6 +1,7 @@
 # A PlayStation slot. Included from wake-on-pad.yaml with
-#   vars: { slot: "a", label: "PlayStation", prefix: "", group_weight: "30" }
+#   vars: { slot: "a", slug: "playstation", label: "PlayStation", prefix: "", group_weight: "30" }
 #   slot:   used in ids (lowercase, no spaces)
+#   slug:   key for this console in /status "power" (match its /wake/<slug> route)
 #   label:  shown on the Wake button and section heading
 #   prefix: put in front of each setup field. Leave "" with one PlayStation; with two,
 #           give each a prefix (e.g. "PS4: ") so the field names stay unique.
@@ -12,6 +13,11 @@
 #               Uses: IP address, Remote Play credential. On the console turn on Rest Mode >
 #               "Stay Connected to the Internet" and "Enable Turning On PS5 from Network".
 #   Both      - Network, then Bluetooth.
+#
+# Power: with the IP address set, the console is asked every 5 s whether it is on
+# (Remote Play discovery). "On" / "Rest Mode" / "Off" ("Off" also means unreachable;
+# Rest Mode is only reported if Rest Mode stays connected to the internet).
+# Wake is skipped while the console reports On. PS4 / PS5 only.
 
 web_server:
   sorting_groups:
@@ -53,6 +59,22 @@ select:
     web_server:
       sorting_group_id: grp_ps${slot}
       sorting_weight: 2
+
+text_sensor:
+  - platform: template
+    id: ps${slot}_power
+    name: "${label} power"
+    icon: mdi:power
+    web_server:
+      sorting_group_id: grp_wake
+      sorting_weight: 52
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          id(waker).check_psx_power("${slug}", id(ps${slot}_power), id(ps${slot}_ip).state,
+                                    id(ps${slot}_model).current_option());
 
 text:
   # Bluetooth
@@ -107,6 +129,11 @@ script:
     mode: single
     then:
       - lambda: |-
+          if (id(ps${slot}_power).state == "On") {
+            ESP_LOGI("wake_on_pad", "${label} is already on - not waking");
+            id(waker).psx_already_on();
+            return;
+          }
           const std::string method = id(ps${slot}_method).current_option();
           const std::string model = id(ps${slot}_model).current_option();
           const bool net = method != "Bluetooth" && model != "PS3";
